@@ -3,6 +3,7 @@ import streamlit as st
 import random
 import math
 import time
+from streamlit_autorefresh import st_autorefresh
 
 st.set_page_config(
     page_title="Math Mania Ultimate",
@@ -26,16 +27,18 @@ defaults = {
     "wrong": 0,
     "question": "",
     "answer": None,
-
-    # Upgrades
+    "game_deadline": None,
     "momentum": False,
     "hint": False,
     "overdrive": False,
     "critical": False,
     "lucky": False,
     "revive": False,
-
-    "skip_tickets": 0
+    "skip_tickets": 0,
+    "player": "",
+    "difficulty": "Beginner",
+    "last_notice": "",
+    "game_started": False
 }
 
 for key, value in defaults.items():
@@ -43,35 +46,9 @@ for key, value in defaults.items():
         st.session_state[key] = value
 
 
-# -----------------------
-# NEW GAME
-# -----------------------
-
 def new_game():
     for key, value in defaults.items():
         st.session_state[key] = value
-
-
-if st.sidebar.button("🔄 New Game"):
-    new_game()
-    st.rerun()
-
-
-# -----------------------
-# PLAYER
-# -----------------------
-
-st.title("🧮 Math Mania Ultimate")
-
-player = st.sidebar.text_input(
-    "Player Name",
-    placeholder="Enter your name..."
-)
-
-difficulty = st.sidebar.selectbox(
-    "Difficulty",
-    ["Beginner", "Medium", "Advanced"]
-)
 
 
 # -----------------------
@@ -81,7 +58,6 @@ difficulty = st.sidebar.selectbox(
 def generate_question(level):
 
     if level == "Beginner":
-
         op = random.choice(["+", "-", "*", "/"])
 
         if op == "+":
@@ -105,10 +81,7 @@ def generate_question(level):
             return f"{b * ans} ÷ {b}", ans
 
     elif level == "Medium":
-
-        kind = random.choice(
-            ["percent", "multiply", "mixed"]
-        )
+        kind = random.choice(["percent", "multiply", "mixed"])
 
         if kind == "percent":
             p = random.choice([10, 20, 25, 50])
@@ -127,10 +100,7 @@ def generate_question(level):
             return f"({a} + {b}) × {c}", (a + b) * c
 
     else:
-
-        kind = random.choice(
-            ["power", "sqrt", "algebra"]
-        )
+        kind = random.choice(["power", "sqrt", "algebra"])
 
         if kind == "power":
             a = random.randint(2, 8)
@@ -138,9 +108,7 @@ def generate_question(level):
             return f"{a}^{b}", a ** b
 
         elif kind == "sqrt":
-            n = random.choice(
-                [4, 9, 16, 25, 36, 49, 64, 81, 100]
-            )
+            n = random.choice([4, 9, 16, 25, 36, 49, 64, 81, 100])
             return f"√{n}", int(math.sqrt(n))
 
         else:
@@ -149,19 +117,82 @@ def generate_question(level):
 
 
 # -----------------------
-# FIRST QUESTION
+# SIDEBAR
 # -----------------------
 
-if st.session_state.question == "":
-    q, a = generate_question(difficulty)
-    st.session_state.question = q
-    st.session_state.answer = a
+st.sidebar.title("🧮 Math Mania Ultimate")
 
+if st.sidebar.button("🔄 New Game", use_container_width=True):
+    new_game()
+    st.rerun()
+
+player = st.sidebar.text_input(
+    "Player Name",
+    value=st.session_state.player,
+    placeholder="Enter your name..."
+)
+
+difficulty = st.sidebar.selectbox(
+    "Difficulty",
+    ["Beginner", "Medium", "Advanced"],
+    index=["Beginner", "Medium", "Advanced"].index(
+        st.session_state.difficulty
+    )
+)
+
+st.session_state.player = player
+st.session_state.difficulty = difficulty
+
+coin_rewards = {
+    "Beginner": 5,
+    "Medium": 10,
+    "Advanced": 20
+}
+
+# Start game and timer once
+if player and not st.session_state.game_started:
+    st.session_state.game_started = True
+    st.session_state.game_deadline = time.time() + 60
+    st.session_state.question, st.session_state.answer = (
+        generate_question(difficulty)
+    )
+
+# -----------------------
+# TIMER REFRESH
+# -----------------------
+
+if st.session_state.game_started and st.session_state.lives > 0:
+    st_autorefresh(interval=1000, key="game_timer_refresh")
+
+    now = time.time()
+
+    if now >= st.session_state.game_deadline:
+
+        st.session_state.lives -= 1
+        st.session_state.wrong += 1
+        st.session_state.streak = 0
+        st.session_state.last_notice = "⏰ TIME'S UP! You lost one life!"
+
+        if st.session_state.lives <= 0 and st.session_state.revive:
+            st.session_state.revive = False
+            st.session_state.lives = 3
+            st.session_state.last_notice = "❤️ REVIVED! You have 3 new lives!"
+
+        if st.session_state.lives > 0:
+            st.session_state.game_deadline = time.time() + 60
+            st.session_state.question, st.session_state.answer = (
+                generate_question(difficulty)
+            )
+        else:
+            st.session_state.game_deadline = None
+
+        st.rerun()
 
 # -----------------------
 # SIDEBAR STATS
 # -----------------------
 
+st.sidebar.divider()
 st.sidebar.header("📊 Player Stats")
 
 st.sidebar.metric("🏆 Score", st.session_state.score)
@@ -169,29 +200,22 @@ st.sidebar.metric("🪙 Coins", st.session_state.coins)
 st.sidebar.metric("⭐ Level", st.session_state.level)
 st.sidebar.metric("❤️ Lives", st.session_state.lives)
 st.sidebar.metric("🔥 Streak", st.session_state.streak)
-
 st.sidebar.metric(
     "✨ XP",
     f"{st.session_state.xp}/{st.session_state.level * 100}"
 )
-
-st.sidebar.metric(
-    "⏭ Skip Tickets",
-    st.session_state.skip_tickets
-)
-
+st.sidebar.metric("⏭ Skip Tickets", st.session_state.skip_tickets)
 
 # -----------------------
-# SHOP
+# UPGRADE SHOP
 # -----------------------
 
+st.sidebar.divider()
 st.sidebar.header("🛒 Upgrade Shop")
 
 
 def purchase_upgrade(name, price, upgrade):
-
     if st.session_state.coins >= price:
-
         st.session_state.coins -= price
 
         if upgrade == "skip_tickets":
@@ -200,354 +224,307 @@ def purchase_upgrade(name, price, upgrade):
             st.session_state[upgrade] = True
 
         st.sidebar.success(f"Purchased {name}!")
-
     else:
         st.sidebar.warning("Not enough coins!")
 
 
-if st.sidebar.button("⚡ Momentum (50)"):
-    if not st.session_state.momentum:
-        purchase_upgrade("Momentum", 50, "momentum")
-    else:
-        st.sidebar.info("Already owned!")
+shop_items = [
+    ("⚡ Momentum (50)", "Momentum", 50, "momentum"),
+    ("💡 Hint Giver (100)", "Hint Giver", 100, "hint"),
+    ("⏭ Skip Tickets (100)", "Skip Tickets", 100, "skip_tickets"),
+    ("🚀 Overdrive (200)", "Overdrive", 200, "overdrive"),
+    ("💥 Critical Hit (500)", "Critical Hit", 500, "critical"),
+    ("🎁 Lucky Chest (600)", "Lucky Chest", 600, "lucky"),
+    ("❤️ Revive (1000)", "Revive", 1000, "revive")
+]
 
-if st.sidebar.button("💡 Hint Giver (100)"):
-    if not st.session_state.hint:
-        purchase_upgrade("Hint Giver", 100, "hint")
-    else:
-        st.sidebar.info("Already owned!")
-
-if st.sidebar.button("⏭ Skip Tickets (100)"):
-    purchase_upgrade("Skip Tickets", 100, "skip_tickets")
-
-if st.sidebar.button("🚀 Overdrive (200)"):
-    if not st.session_state.overdrive:
-        purchase_upgrade("Overdrive", 200, "overdrive")
-    else:
-        st.sidebar.info("Already owned!")
-
-if st.sidebar.button("💥 Critical Hit (500)"):
-    if not st.session_state.critical:
-        purchase_upgrade("Critical Hit", 500, "critical")
-    else:
-        st.sidebar.info("Already owned!")
-
-if st.sidebar.button("🎁 Lucky Chest (600)"):
-    if not st.session_state.lucky:
-        purchase_upgrade("Lucky Chest", 600, "lucky")
-    else:
-        st.sidebar.info("Already owned!")
-
-if st.sidebar.button("❤️ Revive (1000)"):
-    if not st.session_state.revive:
-        purchase_upgrade("Revive", 1000, "revive")
-    else:
-        st.sidebar.info("Already owned!")
-
+for button_label, name, price, upgrade in shop_items:
+    if st.sidebar.button(button_label, use_container_width=True):
+        if upgrade != "skip_tickets" and st.session_state[upgrade]:
+            st.sidebar.info("Already owned!")
+        else:
+            purchase_upgrade(name, price, upgrade)
+            st.rerun()
 
 # -----------------------
-# GAME OVER CHECK
+# GAME OVER
 # -----------------------
+
+st.title("🧮 Math Mania Ultimate")
 
 if st.session_state.lives <= 0:
 
-    if st.session_state.revive:
+    st.error("💀 GAME OVER")
+    st.subheader("🏆 Final Results")
 
-        st.session_state.revive = False
-        st.session_state.lives = 3
+    st.write(f"Player: {player or 'Player'}")
+    st.write(f"Final Score: {st.session_state.score}")
+    st.write(f"Coins Earned: {st.session_state.coins}")
+    st.write(f"Correct Answers: {st.session_state.correct}")
+    st.write(f"Wrong Answers: {st.session_state.wrong}")
+    st.write(f"Best Streak: {st.session_state.best_streak}")
+    st.write(f"Level Reached: {st.session_state.level}")
 
-        st.success("❤️ Revived! You have 3 new lives!")
+    if st.button("🔄 Play Again"):
+        new_game()
+        st.rerun()
 
+    st.stop()
+
+# -----------------------
+# MAIN GAME
+# -----------------------
+
+if not player:
+    st.info("👈 Enter your Player Name in the sidebar to start playing!")
+    st.stop()
+
+st.subheader(f"👋 Welcome, {player}!")
+
+if st.session_state.last_notice:
+    st.warning(st.session_state.last_notice)
+    st.session_state.last_notice = ""
+
+# -----------------------
+# LARGE TIMER DISPLAY
+# -----------------------
+
+if st.session_state.game_deadline is not None:
+
+    seconds_left = max(
+        0,
+        math.ceil(st.session_state.game_deadline - time.time())
+    )
+
+    minutes = seconds_left // 60
+    seconds = seconds_left % 60
+    timer_text = f"{minutes:02d}:{seconds:02d}"
+
+    if seconds_left <= 10:
+        timer_color = "#ff3333"
+        timer_label = "🚨 HURRY UP!"
+    elif seconds_left <= 20:
+        timer_color = "#ff9900"
+        timer_label = "⚠️ TIME IS RUNNING OUT!"
     else:
+        timer_color = "#20b26b"
+        timer_label = "⏰ TIME REMAINING"
 
-        st.error("💀 GAME OVER")
+    st.markdown(
+        f"""
+        <div style="
+            background: rgba(128,128,128,0.12);
+            border: 3px solid {timer_color};
+            border-radius: 18px;
+            padding: 18px;
+            text-align: center;
+            margin: 15px 0 25px 0;
+        ">
+            <div style="
+                font-size: 20px;
+                font-weight: bold;
+                color: {timer_color};
+            ">{timer_label}</div>
+            <div style="
+                font-size: 64px;
+                font-weight: 900;
+                color: {timer_color};
+                line-height: 1.3;
+            ">{timer_text}</div>
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
 
-        st.subheader("🏆 Final Results")
-
-        st.write(f"Player: {player or 'Player'}")
-        st.write(f"Final Score: {st.session_state.score}")
-        st.write(f"Coins Earned: {st.session_state.coins}")
-        st.write(f"Correct Answers: {st.session_state.correct}")
-        st.write(f"Wrong Answers: {st.session_state.wrong}")
-        st.write(f"Best Streak: {st.session_state.best_streak}")
-        st.write(f"Level Reached: {st.session_state.level}")
-
-        if st.button("🔄 Play Again"):
-            new_game()
-            st.rerun()
-
-        st.stop()
-
+st.markdown("### 🧠 Solve this question:")
+st.title(st.session_state.question)
 
 # -----------------------
-# GAME
+# HINT SYSTEM
 # -----------------------
 
-if player:
+if st.session_state.hint:
+    answer_value = st.session_state.answer
 
-    st.subheader(f"👋 Welcome, {player}!")
-
-    st.markdown("### 🧠 Solve this question:")
-
-    st.title(st.session_state.question)
-
-    # -----------------------
-    # HINT SYSTEM
-    # -----------------------
-
-    if st.session_state.hint:
-
-        answer_value = st.session_state.answer
-
-        if float(answer_value).is_integer():
-
-            if int(answer_value) % 2 == 0:
-                st.info("💡 Hint: The answer is even.")
-            else:
-                st.info("💡 Hint: The answer is odd.")
-
+    if float(answer_value).is_integer():
+        if int(answer_value) % 2 == 0:
+            st.info("💡 Hint: The answer is even.")
         else:
-            st.info("💡 Hint: The answer is a decimal.")
+            st.info("💡 Hint: The answer is odd.")
+    else:
+        st.info("💡 Hint: The answer is a decimal.")
 
-    # -----------------------
-    # ANSWER FORM
-    # -----------------------
+# -----------------------
+# ANSWER AND SKIP
+# -----------------------
 
-    col1, col2 = st.columns([4, 1])
+col1, col2 = st.columns([4, 1])
 
-    with col1:
+with col1:
+    with st.form("answer_form", clear_on_submit=True):
+        answer = st.text_input(
+            "Your Answer",
+            placeholder="Type your answer here...",
+            key="answer_input"
+        )
 
-        with st.form(
-            "answer_form",
-            clear_on_submit=True
-        ):
-
-            answer = st.text_input(
-                "Your Answer",
-                placeholder="Type answer and press Enter...",
-                key="answer_input"
-            )
-
-            submit = st.form_submit_button(
-                "✅ Submit Answer",
-                use_container_width=True
-            )
-
-    with col2:
-
-        st.write("")
-
-        skip = st.button(
-            "⏭ Skip",
+        submit = st.form_submit_button(
+            "✅ Submit Answer",
             use_container_width=True
         )
 
-    # -----------------------
-    # SKIP QUESTION
-    # -----------------------
+with col2:
+    st.write("")
+    skip = st.button("⏭ Skip", use_container_width=True)
 
-    if skip:
+# -----------------------
+# SKIP QUESTION
+# -----------------------
 
-        if st.session_state.skip_tickets > 0:
+if skip:
+    if st.session_state.skip_tickets > 0:
+        st.session_state.skip_tickets -= 1
+        st.session_state.question, st.session_state.answer = (
+            generate_question(difficulty)
+        )
+        st.rerun()
+    else:
+        st.warning("You need a Skip Ticket! Buy some in the shop.")
 
-            st.session_state.skip_tickets -= 1
+# -----------------------
+# SUBMIT ANSWER
+# -----------------------
 
-            q, a = generate_question(difficulty)
+if submit:
 
-            st.session_state.question = q
-            st.session_state.answer = a
+    if not answer.strip():
+        st.warning("Please enter an answer.")
 
-            st.rerun()
+    else:
+        try:
+            guess = float(answer)
 
-        else:
+            is_correct = abs(
+                guess - float(st.session_state.answer)
+            ) < 0.01
 
-            st.warning(
-                "You need a Skip Ticket! Buy some in the shop."
-            )
+            if is_correct:
 
-    # -----------------------
-    # SUBMIT ANSWER
-    # -----------------------
+                points = 10
 
-    if submit:
+                if st.session_state.momentum:
+                    points += st.session_state.streak
 
-        if not answer.strip():
+                if (
+                    st.session_state.overdrive
+                    and st.session_state.streak >= 10
+                ):
+                    points *= 2
 
-            st.warning("Please enter an answer.")
+                if (
+                    st.session_state.critical
+                    and random.random() < 0.15
+                ):
+                    points *= 3
+                    st.success("💥 CRITICAL HIT!")
 
-        else:
+                coins_earned = coin_rewards[difficulty]
 
-            try:
-
-                guess = float(answer)
-
-                correct = abs(
-                    guess - float(st.session_state.answer)
-                ) < 0.01
-
-                # -----------------------
-                # CORRECT ANSWER
-                # -----------------------
-
-                if correct:
-
-                    points = 10
-
-                    # Momentum
-                    if st.session_state.momentum:
-                        points += st.session_state.streak
-
-                    # Overdrive
-                    if (
-                        st.session_state.overdrive
-                        and st.session_state.streak >= 10
-                    ):
-                        points *= 2
-
-                    # Critical Hit
-                    if (
-                        st.session_state.critical
-                        and random.random() < 0.15
-                    ):
-
-                        points *= 3
-
-                        st.success("💥 CRITICAL HIT!")
-
-                    st.success(
-                        f"🎉 Correct! +{points} points!"
-                    )
-
-                    st.session_state.score += points
-                    st.session_state.coins += 5
-                    st.session_state.xp += 10
-
-                    st.session_state.correct += 1
-                    st.session_state.streak += 1
-
-                    st.session_state.best_streak = max(
-                        st.session_state.best_streak,
-                        st.session_state.streak
-                    )
-
-                    # Lucky Chest
-                    if (
-                        st.session_state.lucky
-                        and st.session_state.correct % 10 == 0
-                    ):
-
-                        reward = random.choice(
-                            [25, 50, 100, 250]
-                        )
-
-                        st.session_state.coins += reward
-
-                        st.success(
-                            f"🎁 Lucky Chest! +{reward} coins!"
-                        )
-
-                # -----------------------
-                # WRONG ANSWER
-                # -----------------------
-
-                else:
-
-                    st.error(
-                        f"❌ Wrong! Correct answer: {st.session_state.answer}"
-                    )
-
-                    st.session_state.wrong += 1
-                    st.session_state.lives -= 1
-                    st.session_state.streak = 0
-
-                # -----------------------
-                # LEVEL SYSTEM
-                # -----------------------
-
-                needed = st.session_state.level * 100
-
-                while st.session_state.xp >= needed:
-
-                    st.session_state.xp -= needed
-                    st.session_state.level += 1
-
-                    st.balloons()
-
-                    st.success(
-                        f"⭐ LEVEL UP! Level {st.session_state.level}!"
-                    )
-
-                    needed = st.session_state.level * 100
-
-                # -----------------------
-                # GAME OVER / REVIVE
-                # -----------------------
-
-                if st.session_state.lives <= 0:
-
-                    if st.session_state.revive:
-
-                        st.session_state.revive = False
-                        st.session_state.lives = 3
-
-                        st.success("❤️ REVIVED! 3 new lives!")
-
-                    else:
-
-                        st.rerun()
-
-                # -----------------------
-                # NEXT QUESTION
-                # -----------------------
-
-                time.sleep(0.3)
-
-                q, a = generate_question(difficulty)
-
-                st.session_state.question = q
-                st.session_state.answer = a
-
-                st.rerun()
-
-            except ValueError:
-
-                st.warning(
-                    "Please enter a valid number."
+                st.success(
+                    f"🎉 Correct! +{points} points "
+                    f"and +{coins_earned} coins!"
                 )
 
-else:
+                st.session_state.score += points
+                st.session_state.coins += coins_earned
+                st.session_state.xp += 10
+                st.session_state.correct += 1
+                st.session_state.streak += 1
 
-    st.info(
-        "👈 Enter your Player Name in the sidebar to start playing!"
-    )
+                st.session_state.best_streak = max(
+                    st.session_state.best_streak,
+                    st.session_state.streak
+                )
 
+                if (
+                    st.session_state.lucky
+                    and st.session_state.correct % 10 == 0
+                ):
+                    reward = random.choice([25, 50, 100, 250])
+                    st.session_state.coins += reward
+                    st.success(f"🎁 Lucky Chest! +{reward} coins!")
+
+            else:
+                st.error(
+                    f"❌ Wrong! Correct answer: "
+                    f"{st.session_state.answer}"
+                )
+
+                st.session_state.wrong += 1
+                st.session_state.lives -= 1
+                st.session_state.streak = 0
+
+            # -----------------------
+            # LEVEL SYSTEM
+            # -----------------------
+
+            while st.session_state.xp >= st.session_state.level * 100:
+                needed = st.session_state.level * 100
+                st.session_state.xp -= needed
+                st.session_state.level += 1
+                st.balloons()
+                st.success(
+                    f"⭐ LEVEL UP! Level {st.session_state.level}!"
+                )
+
+            # -----------------------
+            # REVIVE / GAME OVER
+            # -----------------------
+
+            if st.session_state.lives <= 0:
+                if st.session_state.revive:
+                    st.session_state.revive = False
+                    st.session_state.lives = 3
+                    st.success("❤️ REVIVED! You have 3 new lives!")
+                else:
+                    st.session_state.game_deadline = None
+                    st.rerun()
+
+            # -----------------------
+            # NEXT QUESTION
+            # -----------------------
+
+            st.session_state.question, st.session_state.answer = (
+                generate_question(difficulty)
+            )
+
+            # Timer deliberately NOT reset here
+            st.rerun()
+
+        except ValueError:
+            st.warning("Please enter a valid number.")
 
 # -----------------------
 # UPGRADE STATUS
 # -----------------------
 
-if player:
+st.divider()
+st.subheader("⚡ Your Upgrades")
 
-    st.divider()
+col1, col2, col3 = st.columns(3)
 
-    st.subheader("⚡ Your Upgrades")
+upgrades = [
+    ("Momentum", "momentum"),
+    ("Hint Giver", "hint"),
+    ("Overdrive", "overdrive"),
+    ("Critical Hit", "critical"),
+    ("Lucky Chest", "lucky"),
+    ("Revive", "revive")
+]
 
-    col1, col2, col3 = st.columns(3)
-
-    upgrades = [
-        ("Momentum", "momentum"),
-        ("Hint Giver", "hint"),
-        ("Overdrive", "overdrive"),
-        ("Critical Hit", "critical"),
-        ("Lucky Chest", "lucky"),
-        ("Revive", "revive")
-    ]
-
-    for index, (name, key) in enumerate(upgrades):
-
-        with [col1, col2, col3][index % 3]:
-
-            if st.session_state[key]:
-                st.success(f"✅ {name}")
-            else:
-                st.caption(f"🔒 {name}")
+for index, (name, key) in enumerate(upgrades):
+    with [col1, col2, col3][index % 3]:
+        if st.session_state[key]:
+            st.success(f"✅ {name}")
+        else:
+            st.caption(f"🔒 {name}")
